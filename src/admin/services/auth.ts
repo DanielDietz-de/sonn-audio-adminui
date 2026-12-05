@@ -1,3 +1,8 @@
+/**
+ * @file Admin UI authentication client.
+ * Local and peer logins retain existing bearer-token semantics; native OIDC uses browser navigation
+ * and an HttpOnly application-session cookie. Provider secrets never enter the frontend.
+ */
 import { API_BASE, authHeaders, clearToken, credentialsMode, isRemoteBase, setToken } from '../config/apiConfig';
 
 export type AdminSession = {
@@ -8,14 +13,17 @@ export type AdminSession = {
 
 const LAST_USER_KEY = 'lox.admin.lastUser';
 
+/** Allowlisted callback errors shared with the core's browser routes. */
 export type OidcLoginError = 'busy' | 'unavailable' | 'invalid-transaction' | 'denied' | 'failed';
 
+/** Permit browser SSO only on the current server's own HTTPS origin, never a peer API. */
 export function canStartOidcLogin(): boolean {
   // The flow uses a host-bound Secure cookie and a registered callback. Never
   // start it through the peer API switcher or an unencrypted connection.
   return isBrowser() && !isRemoteBase() && window.location.protocol === 'https:';
 }
 
+/** Remove stale local bearer credentials and navigate to the native authorization endpoint. */
 export function startOidcLogin(): void {
   if (!canStartOidcLogin()) return;
   // A stale local bearer token must not shadow the new same-origin session cookie.
@@ -200,11 +208,22 @@ export async function fetchAdminSession(): Promise<AdminSession | null> {
   return parsed;
 }
 
-export async function logoutAdmin(): Promise<void> {
-  await fetch(`${API_BASE}/auth/logout`, {
-    method: 'POST',
-    credentials: credentialsMode(),
-    headers: { ...authHeaders() },
-  }).catch(() => undefined);
-  clearToken(API_BASE);
+/**
+ * Revoke the server-side application session and clear local bearer credentials.
+ * @throws If revocation cannot be confirmed; callers must not present a successful sign-out.
+ */
+export async function logoutAdmin(signal?: AbortSignal): Promise<void> {
+  try {
+    const response = await fetch(`${API_BASE}/auth/logout`, {
+      method: 'POST',
+      credentials: credentialsMode(),
+      headers: { ...authHeaders() },
+      signal,
+    });
+    if (!response.ok && response.status !== 401) {
+      throw new Error('Unable to verify sign-out.');
+    }
+  } finally {
+    clearToken(API_BASE);
+  }
 }

@@ -1,3 +1,7 @@
+/**
+ * @file Admin API response contracts, including the optional OIDC capability flag.
+ * Missing optional fields preserve compatibility with older server versions.
+ */
 /** A web bundle on disk, judged against the core serving it. */
 export type WebBundleStatus = {
   installed: string | null;

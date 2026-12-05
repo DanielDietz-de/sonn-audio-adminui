@@ -874,6 +874,7 @@
     "oidcInvalidTransaction": "This sign-in attempt expired or is no longer valid. Start again.",
     "oidcDenied": "Your identity provider account is not authorized to administer this server.",
     "oidcFailed": "Single sign-on failed. Please try again.",
+    "logoutUnconfirmed": "Sign-out could not be verified. Close this browser session or try again when the server is reachable.",
     "eyebrow": "Authentication",
     "title": "Welcome back.",
     "subtitle": "Sign in with your Miniserver credentials to continue.",

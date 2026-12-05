@@ -1,8 +1,14 @@
+/**
+ * @file Administration sign-in view.
+ * Renders optional native OIDC alongside supported legacy logins without handling provider tokens.
+ * Errors are localized from a fixed code set; credentials are submitted only to the local login action.
+ */
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import AudioServerSwitcher from '../components/AudioServerSwitcher';
 import type { OidcLoginError } from '../services/auth';
 
+/** Authentication capabilities, localized feedback and actions supplied by the application root. */
 type LoginViewProps = {
   initialUsername: string;
   submitting: boolean;
@@ -17,6 +23,7 @@ type LoginViewProps = {
   onSwitchServer: (base: string) => void;
 };
 
+/** Render the enabled sign-in methods, disabling unavailable SSO and local-account setup. */
 export default function LoginView({ initialUsername, submitting, notice, error, isLeaving, oidcEnabled, oidcError, onOidcLogin, localLoginAvailable = true, onSubmit, onSwitchServer }: LoginViewProps): JSX.Element {
   const { t } = useTranslation();
   const [username, setUsername] = React.useState(initialUsername);

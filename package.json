@@ -12,10 +12,11 @@
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
     "audit:ui": "node scripts/audit-ui.mjs",
-    "audit:ui:strict": "node scripts/audit-ui.mjs strict"
+    "audit:ui:strict": "node scripts/audit-ui.mjs strict",
+    "test:oidc": "node scripts/oidc-browser-check.mjs"
   },
   "dependencies": {
-    "i18next": "^26.3.0",
+    "i18next": "^26.3.4",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-i18next": "^17.0.8"
@@ -25,6 +26,7 @@
     "@types/react": "^18.2.64",
     "@types/react-dom": "^18.2.21",
     "@vitejs/plugin-react": "^5.0.0",
+    "playwright": "1.65.2",
     "typescript": "^5.4.5",
     "vite": "^7.3.1"
   }
