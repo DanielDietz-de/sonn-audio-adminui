@@ -1,3 +1,7 @@
+/**
+ * @file Admin API response contracts, including the optional OIDC capability flag.
+ * Missing optional fields preserve compatibility with older server versions.
+ */
 /** A web bundle on disk, judged against the core serving it. */
 export type WebBundleStatus = {
   installed: string | null;
@@ -37,8 +41,12 @@ export type StatusResponse = {
   hasAdminUser?: boolean;
   /** Whether the admin UI asks for a login: an admin exists, or a Miniserver is connected. */
   loginRequired?: boolean;
+  /** A native OIDC provider is configured; omitted by older cores. */
+  oidcEnabled?: boolean;
   authEnabled?: boolean;
   containerized?: boolean;
+  /** In-place software installation is disabled by an external deployment policy. */
+  managedUpdates?: boolean;
   // Whether a server-core update will auto-restart (containerized or supervised).
   restartSupervised?: boolean;
   packages?: Record<string, { installed: string | null; declared: string | null }>;

@@ -1,4 +1,10 @@
+/**
+ * @file Admin application bootstrap and session lifecycle.
+ * Resolves the server's authentication capabilities, recovers expired sessions, and renders
+ * the workspace only after the current server's authentication policy has been satisfied.
+ */
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import AdminShell from './components/AdminShell';
 import Shell from './components/Shell';
 import { GlobalAlertProvider } from './components/GlobalAlert';
@@ -9,9 +15,10 @@ import WelcomeView from './features/WelcomeView';
 import TransitionView from './features/TransitionView';
 import { ServerControlProvider } from './components/ServerControl';
 import { ADMIN_TABS } from './tabsConfig';
-import { fetchAdminSession, getLastAdminUsername, loginAdmin, logoutAdmin, setupAdmin } from './services/auth';
-import type { AdminSession } from './services/auth';
+import { canStartOidcLogin, consumeOidcLoginError, fetchAdminSession, getLastAdminUsername, loginAdmin, logoutAdmin, setupAdmin, startOidcLogin } from './services/auth';
+import type { AdminSession, OidcLoginError } from './services/auth';
 import { fetchStatus } from './services/statusApi';
+import { HttpError } from './services/http';
 import { restartServer } from './services/setupApi';
 import { setApiBase } from './config/apiConfig';
 import type { StatusResponse } from './types/api';
@@ -34,13 +41,25 @@ type AppRootProps = {
   onSwitchServer: (base: string) => void;
 };
 
+/** Coordinate authentication capability discovery, session state, and the admin UI lifecycle. */
 function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
+  const { t } = useTranslation();
   const [session, setSession] = React.useState<AdminSession | null>(null);
   const [authChecking, setAuthChecking] = React.useState(false);
   const [authSubmitting, setAuthSubmitting] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [oidcError, setOidcError] = React.useState<OidcLoginError | null>(null);
+  // Consume the provider callback's allowlisted error once, removing it from the visible URL.
+  React.useEffect(() => {
+    const error = consumeOidcLoginError();
+    if (error) setOidcError(error);
+  }, []);
   const [authNotice, setAuthNotice] = React.useState<string | null>(null);
   const [forceLogin, setForceLogin] = React.useState(false);
+  const [signingOut, setSigningOut] = React.useState(false);
+  const signedOut = React.useRef(false);
+  const recheckOnRecovery = React.useRef(false);
+  const [sessionCheckRevision, setSessionCheckRevision] = React.useState(0);
   const [apiStatus, setApiStatus] = React.useState<StatusResponse | null>(null);
   // Non-null while the server is bouncing and the interstitial should hold: a
   // config wipe ('reset') or an in-place deployment-mode switch ('switch').
@@ -56,20 +75,49 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   const requiresLogin =
     forceLogin || apiStatus?.loginRequired === true || apiStatus?.hasAdminUser === true;
 
-  const refreshApiStatus = React.useCallback(async (): Promise<StatusResponse | null> => {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2500);
-    try {
-      const status = await fetchStatus(controller.signal);
-      setApiStatus(status);
-      if (status.paired === false) setForceLogin(false);
-      return status;
-    } catch {
-      setApiStatus(null);
-      return null;
-    } finally {
-      window.clearTimeout(timer);
-    }
+  const pendingStatusRefresh = React.useRef<Promise<StatusResponse | null> | null>(null);
+  /** Coalesce concurrent status refreshes and stale-cookie revocation into one transaction. */
+  const refreshApiStatus = React.useCallback((): Promise<StatusResponse | null> => {
+    if (pendingStatusRefresh.current) return pendingStatusRefresh.current;
+    const pending = (async (): Promise<StatusResponse | null> => {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 2500);
+      try {
+        // A stale HttpOnly cookie can survive a server restart. Revoke it and repeat
+        // capability discovery instead of losing the OIDC login method on the first 401.
+        let status: StatusResponse;
+        try {
+          status = await fetchStatus(controller.signal, true);
+        } catch (error) {
+          if (!(error instanceof HttpError) || error.status !== 401) throw error;
+          setSession(null);
+          setForceLogin(true);
+          await logoutAdmin(controller.signal);
+          status = await fetchStatus(controller.signal, true);
+        }
+        setApiStatus(status);
+        if (status.paired === false && !signedOut.current) setForceLogin(false);
+        if (recheckOnRecovery.current && !signedOut.current) {
+          recheckOnRecovery.current = false;
+          setSessionCheckRevision((revision) => revision + 1);
+        }
+        return status;
+      } catch {
+        // Fail closed on an unavailable server rather than restoring an old workspace.
+        recheckOnRecovery.current = !signedOut.current;
+        setApiStatus(null);
+        setSession(null);
+        setForceLogin(true);
+        return null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    })();
+    pendingStatusRefresh.current = pending;
+    void pending.finally(() => {
+      if (pendingStatusRefresh.current === pending) pendingStatusRefresh.current = null;
+    });
+    return pending;
   }, []);
 
   React.useEffect(() => {
@@ -77,7 +125,7 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   }, [refreshApiStatus]);
 
   React.useEffect(() => {
-    if (apiStatus?.paired !== false) return;
+    if (apiStatus && apiStatus.paired !== false) return;
     const interval = window.setInterval(() => {
       void refreshApiStatus();
     }, 5000);
@@ -85,45 +133,52 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   }, [apiStatus?.paired, refreshApiStatus]);
 
   React.useEffect(() => {
-    if (!requiresLogin) {
+    if (!requiresLogin || signedOut.current) {
       setAuthChecking(false);
       return;
     }
     let cancelled = false;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
     setAuthChecking(true);
-    fetchAdminSession()
+    fetchAdminSession(controller.signal)
       .then((next) => {
-        if (cancelled) return;
+        if (cancelled || signedOut.current) return;
         setSession(next);
         // Same reason as after an explicit login: the first /info read was
         // unauthenticated and carries only the screen-choosing flags.
         if (next) void refreshApiStatus();
       })
       .catch(() => {
-        if (cancelled) return;
+        if (cancelled || signedOut.current) return;
+        recheckOnRecovery.current = true;
         setSession(null);
       })
       .finally(() => {
+        window.clearTimeout(timer);
         if (cancelled) return;
         setAuthChecking(false);
       });
     return () => {
       cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
     };
-  }, [requiresLogin, refreshApiStatus]);
+  }, [requiresLogin, refreshApiStatus, sessionCheckRevision]);
 
   React.useEffect(() => {
     if (typeof window === 'undefined') return;
     const resetAuth = () => {
-      logoutAdmin().catch(() => undefined);
       setSession(null);
       setAuthError(null);
       setAuthNotice('Reauthentication required after server restart.');
       setForceLogin(true);
+      recheckOnRecovery.current = !signedOut.current;
+      void refreshApiStatus();
     };
     window.addEventListener('lox:auth-reset', resetAuth);
     return () => window.removeEventListener('lox:auth-reset', resetAuth);
-  }, []);
+  }, [refreshApiStatus]);
 
   React.useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -136,6 +191,7 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   const createAdmin = React.useCallback(
     async (username: string, password: string) => {
       const nextSession = await setupAdmin(username, password);
+      signedOut.current = false;
       setSession(nextSession);
       await refreshApiStatus();
     },
@@ -162,6 +218,7 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
 
   const handleLogin = React.useCallback(async ({ username, password }: { username: string; password: string }) => {
     setAuthError(null);
+    setOidcError(null);
     setAuthSubmitting(true);
     const startedAt = Date.now();
     try {
@@ -173,6 +230,7 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
       if (elapsed < 700) {
         await new Promise((resolve) => window.setTimeout(resolve, 700 - elapsed));
       }
+      signedOut.current = false;
       setSession(nextSession);
       setAuthNotice(null);
       setForceLogin(false);
@@ -187,13 +245,27 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
     }
   }, [refreshApiStatus]);
 
-  const handleSignOut = React.useCallback(() => {
-    logoutAdmin().catch(() => undefined);
+  /** Lock the workspace immediately and report success only after bounded server-side revocation. */
+  const handleSignOut = React.useCallback(async () => {
+    if (signedOut.current) return;
+    signedOut.current = true;
+    recheckOnRecovery.current = false;
+    setSigningOut(true);
     setSession(null);
     setAuthError(null);
     setAuthNotice(null);
-    setForceLogin(false);
-  }, []);
+    setForceLogin(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    try {
+      await logoutAdmin(controller.signal);
+    } catch {
+      setAuthNotice(t('login.logoutUnconfirmed'));
+    } finally {
+      window.clearTimeout(timer);
+      setSigningOut(false);
+    }
+  }, [t]);
 
   const handleTabChange = React.useCallback(
     (next: string) => {
@@ -204,26 +276,18 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
     [tabKey],
   );
 
-  // Read the workspace flag exactly once so the boot mode is stable across
-  // re-renders. Matches what index.html's inline script uses to suppress the
-  // intro animation when restoring directly into workspace.
-  const wasWorkspace = React.useRef(
-    typeof window !== 'undefined' && window.sessionStorage.getItem('lox-admin-workspace') === '1',
-  ).current;
-
   const computedMode: Mode = (() => {
     // A server bounce is in flight (wipe or Loxone connect/disconnect): hold the
     // interstitial over everything (including the transient null status) until it settles.
+    if (signingOut || signedOut.current) return 'login';
     if (transition) return 'transition';
     // First-run: the minimal welcome intro until it's dismissed. There is no
     // deployment-mode fork — Loxone is connected later from the Players screen, and
     // its pairing wait lives in that modal (no top-level pairing view).
-    if (apiStatus && apiStatus.setupComplete === false) return 'welcome';
-    // Boot: apiStatus not yet loaded. Default to login so admin panels don't
-    // flash for unauthenticated users on refresh. If we know the previous tick
-    // was workspace (sessionStorage flag), assume shell instead so an authed
-    // F5 lands quietly.
-    if (apiStatus == null) return wasWorkspace ? 'shell' : 'login';
+    // SSO can bootstrap a fresh server without an anonymous create-admin form.
+    if (apiStatus && apiStatus.setupComplete === false && !apiStatus.oidcEnabled) return 'welcome';
+    // Never use a previous workspace flag as evidence of a current authenticated session.
+    if (apiStatus == null) return 'login';
     if (requiresLogin && !isAuthenticated) return 'login';
     return 'shell';
   })();
@@ -307,7 +371,8 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   // is what resets it: if the user is no longer in workspace, the inline script
   // in index.html simply won't add the class.
 
-  const mode = displayedMode;
+  // Do not keep privileged controls mounted for the exit animation after session loss.
+  const mode = displayedMode === 'shell' && computedMode !== 'shell' ? computedMode : displayedMode;
 
   let mainContent: JSX.Element;
   const shellTabs = mode === 'shell' ? ADMIN_TABS : undefined;
@@ -323,9 +388,13 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
     mainContent = (
       <LoginView
         initialUsername={getLastAdminUsername()}
-        submitting={authSubmitting || authChecking}
+        submitting={authSubmitting || authChecking || signingOut}
         notice={authNotice}
         error={authError}
+        oidcEnabled={apiStatus?.oidcEnabled === true}
+        oidcError={oidcError}
+        onOidcLogin={canStartOidcLogin() ? startOidcLogin : undefined}
+        localLoginAvailable={!apiStatus?.oidcEnabled || !!apiStatus.hasAdminUser || !!apiStatus.paired}
         onSubmit={handleLogin}
         onSwitchServer={onSwitchServer}
         isLeaving={isLeaving}

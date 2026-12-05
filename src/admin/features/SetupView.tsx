@@ -1,3 +1,8 @@
+/**
+ * @file Administration settings and software update controls.
+ * External deployment policy leaves version discovery available but prevents
+ * in-place software installation; the server enforces the same boundary.
+ */
 import React from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import './SetupView.css';
@@ -410,6 +415,7 @@ export default function SetupView(): JSX.Element {
         : 0;
   const extensionCount = Array.isArray(audioserver.extensions) ? audioserver.extensions.length : 0;
   const isContainerized = status?.containerized !== false;
+  const managedUpdates = status?.managedUpdates === true;
   // What this build is, next to how it runs. Running from a working copy the
   // channel is derived from the branch, so naming both would say it twice —
   // the channel is appended only when it adds something the branch does not.
@@ -429,9 +435,11 @@ export default function SetupView(): JSX.Element {
   const coreUpdateHint = restartSupervised
     ? t('setup.updates.coreUpdateAuto')
     : t('setup.updates.coreUpdateManual');
-  const componentUpdateHint = isContainerized
-    ? t('setup.updates.componentDocker')
-    : t('setup.updates.componentStandalone');
+  const componentUpdateHint = managedUpdates
+    ? t('setup.updates.managedHint')
+    : isContainerized
+      ? t('setup.updates.componentDocker')
+      : t('setup.updates.componentStandalone');
   const coreComparison =
     latestCoreRelease && versionLabel !== '—' ? compareSemver(versionLabel, latestCoreRelease) : null;
   const coreIsPrerelease = typeof versionLabel === 'string' && versionLabel.includes('-');
@@ -583,8 +591,9 @@ export default function SetupView(): JSX.Element {
       ? t('setup.updates.preBadgeTitle')
       : undefined;
 
+  /** Respect the server's externally managed installation policy before requesting an update. */
   async function handleAdminUiUpdate(): Promise<void> {
-    if (adminUiUpdating) return;
+    if (managedUpdates || adminUiUpdating) return;
 
     const releaseTag = uiTrack.latest ? `v${uiTrack.latest}` : undefined;
     const ok = await confirm({
@@ -624,8 +633,9 @@ export default function SetupView(): JSX.Element {
     window.location.href = url.toString();
   }
 
+  /** Respect the server's externally managed installation policy before requesting an update. */
   async function handlePlayerUpdate(): Promise<void> {
-    if (playerUpdating) return;
+    if (managedUpdates || playerUpdating) return;
 
     const releaseTag = playerTrack.latest ? `v${playerTrack.latest}` : undefined;
     const ok = await confirm({
@@ -659,8 +669,9 @@ export default function SetupView(): JSX.Element {
     }
   }
 
+  /** Respect the server's externally managed installation policy before requesting an update. */
   async function handleServerUpdate(): Promise<void> {
-    if (serverUpdating) return;
+    if (managedUpdates || serverUpdating) return;
 
     // Mirror the channel the UI already resolved: a prerelease install targets the
     // latest pre, otherwise the latest stable. The backend re-resolves when no tag
@@ -709,6 +720,7 @@ export default function SetupView(): JSX.Element {
   // Renders one web-app row (Admin UI / Player) for the Web apps tile: icon, name + version, and a
   // status chip — an Update button when outdated, a Reload/Updated chip just after updating, a green
   // "up to date" chip when the latest is known and matches, or a muted "unknown" before a check.
+  /** Render update availability without offering in-place installation on managed deployments. */
   function renderWebApp(cfg: {
     name: string;
     icon: React.ReactNode;
@@ -754,6 +766,8 @@ export default function SetupView(): JSX.Element {
             >
               {t('setup.updates.needsCore', { version: cfg.blockedBy })}
             </span>
+          ) : cfg.canUpdate && managedUpdates ? (
+            <span className="setup-webapp__chip setup-webapp__chip--blocked" title={t('setup.updates.managedTooltip')}>{t('setup.updates.managed')}</span>
           ) : cfg.canUpdate ? (
             <button
               type="button"
@@ -786,8 +800,9 @@ export default function SetupView(): JSX.Element {
     );
   }
 
+  /** Install a component only when live software mutation is allowed. */
   async function handleComponentUpdate(name: string, latest: string | null): Promise<void> {
-    if (!latest || componentUpdatingByName[name]) return;
+    if (managedUpdates || !latest || componentUpdatingByName[name]) return;
 
     const ok = await confirm({
       title: t('setup.updates.componentUpdateConfirm'),
@@ -1952,6 +1967,7 @@ export default function SetupView(): JSX.Element {
                 <p className="setup-section__desc">
                   {t('setup.updates.desc')}
                 </p>
+                {managedUpdates ? <p className="setup-section__desc">{t('setup.updates.managedHint')}</p> : null}
               </div>
             </header>
 
@@ -2048,6 +2064,8 @@ export default function SetupView(): JSX.Element {
                         : t('setup.updates.serverRestartManualMessage')}
                     </span>
                   </div>
+                ) : coreOutdated && managedUpdates ? (
+                  <div className="setup-update__foot">{t('setup.updates.managedHint')}</div>
                 ) : coreOutdated ? (
                   <div className="setup-update__foot setup-update__foot--actions">
                     <button
@@ -2178,14 +2196,18 @@ export default function SetupView(): JSX.Element {
                       <span className="setup-component-row__versions">
                         <strong>v{row.installed}</strong> → v{row.latest}
                       </span>
-                      <button
-                        type="button"
-                        className="setup-btn setup-btn--primary"
-                        disabled={Boolean(componentUpdatingByName[row.name])}
-                        onClick={() => void handleComponentUpdate(row.name, row.latest)}
-                      >
-                        {componentUpdatingByName[row.name] ? t('setup.updates.updating') : t('setup.updates.update')}
-                      </button>
+                      {managedUpdates ? (
+                        <span className="setup-webapp__chip setup-webapp__chip--blocked" title={t('setup.updates.managedTooltip')}>{t('setup.updates.managed')}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="setup-btn setup-btn--primary"
+                          disabled={Boolean(componentUpdatingByName[row.name])}
+                          onClick={() => void handleComponentUpdate(row.name, row.latest)}
+                        >
+                          {componentUpdatingByName[row.name] ? t('setup.updates.updating') : t('setup.updates.update')}
+                        </button>
+                      )}
                     </div>
                   ))}
               </div>
