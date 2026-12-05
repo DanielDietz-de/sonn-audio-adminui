@@ -767,7 +767,7 @@ export default function SetupView(): JSX.Element {
               {t('setup.updates.needsCore', { version: cfg.blockedBy })}
             </span>
           ) : cfg.canUpdate && managedUpdates ? (
-            <span className="setup-webapp__chip setup-webapp__chip--blocked">{t('setup.updates.managed')}</span>
+            <span className="setup-webapp__chip setup-webapp__chip--blocked" title={t('setup.updates.managedTooltip')}>{t('setup.updates.managed')}</span>
           ) : cfg.canUpdate ? (
             <button
               type="button"
@@ -2197,7 +2197,7 @@ export default function SetupView(): JSX.Element {
                         <strong>v{row.installed}</strong> → v{row.latest}
                       </span>
                       {managedUpdates ? (
-                        <span className="setup-webapp__chip setup-webapp__chip--blocked">{t('setup.updates.managed')}</span>
+                        <span className="setup-webapp__chip setup-webapp__chip--blocked" title={t('setup.updates.managedTooltip')}>{t('setup.updates.managed')}</span>
                       ) : (
                         <button
                           type="button"

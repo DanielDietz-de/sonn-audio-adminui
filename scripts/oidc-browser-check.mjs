@@ -189,11 +189,34 @@ async function run() {
     }
     await t.page.getByText('Managed externally', { exact: true }).first().waitFor({ state: 'visible', timeout: 15000 });
     assert.ok(await t.page.getByText('Managed externally', { exact: true }).count() >= 3);
+    const managedChips = t.page.getByText('Managed externally', { exact: true });
+    for (const chip of await managedChips.all()) {
+      assert.equal(await chip.getAttribute('title'), 'Direct updates are disabled. The deployment installs tested release images to preserve its customizations.');
+      assert.equal(await chip.evaluate((element) => getComputedStyle(element).cursor), 'help');
+    }
     assert.ok(await t.page.getByText('@sonn-audio/node-sendspin', { exact: true }).isVisible());
     assert.equal(await t.page.locator('.setup-update-cards, .setup-update__components').getByRole('button', { name: 'Update', exact: true }).count(), 0);
     assert.deepEqual(t.errors, []);
     await t.context.close();
     console.log('PASS managed updates remain visible but have no in-place installation controls');
+
+    t = await scenario(browser, { locale: 'de-DE', authenticated: true, status: {
+      ...sso, setupComplete: true, managedUpdates: true, version: '4.0.0-beta.25',
+      adminUi: { installed: '6.10.2' }, player: { installed: '8.0.0' },
+      packages: { '@sonn-audio/node-sendspin': { installed: '0.8.0', declared: '^0.8.0' } },
+    } });
+    contexts.push(t.context);
+    await t.page.getByRole('tab', { name: /^(Updates|Aktualisierungen)/ }).click({ timeout: 15000 });
+    const germanChips = t.page.getByText('Extern verwaltet', { exact: true });
+    await germanChips.first().waitFor({ state: 'visible', timeout: 15000 });
+    assert.ok(await germanChips.count() >= 3);
+    for (const chip of await germanChips.all()) {
+      assert.equal(await chip.getAttribute('title'), 'Direkte Updates sind deaktiviert. Die Installation wird über geprüfte Release-Images aktualisiert, damit ihre Anpassungen erhalten bleiben.');
+      assert.equal(await chip.evaluate((element) => getComputedStyle(element).cursor), 'help');
+    }
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+    console.log('PASS managed-update help is available on every status chip in English and German');
   } finally {
     await Promise.all(contexts.map((context) => context.close().catch(() => undefined)));
     await browser.close();

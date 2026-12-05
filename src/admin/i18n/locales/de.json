@@ -1186,6 +1186,7 @@
       "componentDocker": "Komponenten-Updates kommen mit dem Docker-Image.",
       "managed": "Extern verwaltet",
       "managedHint": "Software-Updates werden extern verwaltet. Installiere stattdessen ein geprüftes Release-Image.",
+      "managedTooltip": "Direkte Updates sind deaktiviert. Die Installation wird über geprüfte Release-Images aktualisiert, damit ihre Anpassungen erhalten bleiben.",
       "componentStandalone": "Komponenten-Updates stammen aus der lokalen Installation; Code aktualisieren und neu starten.",
       "checkSkippedTitle": "Update-Prüfung übersprungen",
       "checkSkippedMessage": "Update-Quellen sind nicht erreichbar (offline oder blockiert).",

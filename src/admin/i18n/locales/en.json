@@ -1186,6 +1186,7 @@
       "componentDocker": "Component updates ship with the Docker image.",
       "managed": "Managed externally",
       "managedHint": "Software updates are managed by this deployment. Install a qualified release image instead.",
+      "managedTooltip": "Direct updates are disabled. The deployment installs tested release images to preserve its customizations.",
       "componentStandalone": "Component updates come from your local install; update code and restart.",
       "checkSkippedTitle": "Update check skipped",
       "checkSkippedMessage": "Unable to reach update sources (offline or blocked).",
