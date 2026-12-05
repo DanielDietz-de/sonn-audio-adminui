@@ -27,11 +27,12 @@ const sso = {
  * @param {object} options Origin, capability flags, optional stale-session simulation and locale.
  * @returns {Promise<object>} Page, context, captured errors and observed login/logout counters.
  */
-async function scenario(browser, { origin = 'https://audio.example.test', status = sso, suffix = '', stale = false, locale = 'en-US' } = {}) {
+async function scenario(browser, { origin = 'https://audio.example.test', status = sso, suffix = '', stale = false, locale = 'en-US', authenticated = false, stallLogout = false } = {}) {
   const context = await browser.newContext({ locale });
   const page = await context.newPage();
   const errors = [];
-  const observed = { info: 0, logout: 0, login: 0 };
+  const observed = { info: 0, logout: 0, login: 0, session: 0, failStatus: false, loggedOut: false };
+  const identity = { username: 'test-admin', loginAt: Date.now(), expiresAt: Date.now() + 3600000 };
   if (stale) await page.addInitScript(() => sessionStorage.setItem('lox-admin-workspace', '1'));
   page.on('pageerror', (error) => errors.push(error.message));
   // No test navigation or browser request is allowed to reach an actual external host.
@@ -40,19 +41,34 @@ async function scenario(browser, { origin = 'https://audio.example.test', status
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/admin/api/info') {
       observed.info++;
+      if (observed.failStatus) return route.fulfill({ status: 503, json: { error: 'temporarily-unavailable' } });
       if (stale && observed.logout === 0) return route.fulfill({ status: 401, json: { error: 'auth-required' } });
       return route.fulfill({ json: status });
     }
-    if (url.pathname === '/admin/api/auth/me') return route.fulfill({ status: 401, json: { error: 'auth-required' } });
+    if (url.pathname === '/admin/api/auth/me') {
+      observed.session++;
+      return authenticated && !observed.loggedOut
+        ? route.fulfill({ json: identity })
+        : route.fulfill({ status: 401, json: { error: 'auth-required' } });
+    }
     if (url.pathname === '/admin/api/auth/logout') {
       observed.logout++;
+      if (stallLogout) {
+        // Keep the response pending beyond the application's five-second timeout.
+        await new Promise((resolve) => setTimeout(resolve, 6500));
+        return route.abort().catch(() => undefined);
+      }
+      observed.loggedOut = true;
       return route.fulfill({ status: 204 });
     }
     if (url.pathname === '/admin/api/auth/oidc/login') {
       observed.login++;
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>OIDC login endpoint</h1>' });
     }
-    if (url.pathname.startsWith('/admin/api/')) return route.fulfill({ json: {} });
+    if (url.pathname.startsWith('/admin/api/')) {
+      // The authenticated workspace may query unrelated content/zone APIs.
+      return route.fulfill({ status: 503, json: { error: 'not-in-scope-of-auth-test' } });
+    }
     const relative = url.pathname.replace(/^\/admin\//, '') || 'index.html';
     const file = path.resolve(root, relative);
     if (!file.startsWith(root + path.sep)) return route.fulfill({ status: 404 });
@@ -119,6 +135,37 @@ async function run() {
     assert.deepEqual(t.errors, []);
     await t.context.close();
     console.log('PASS German OIDC error localization');
+
+    t = await scenario(browser, { status: { ...sso, setupComplete: true }, authenticated: true });
+    contexts.push(t.context);
+    const menu = t.page.getByRole('button', { name: 'Account menu' });
+    await menu.waitFor({ state: 'visible', timeout: 15000 });
+    assert.equal(await menu.isEnabled(), true);
+    const initialChecks = t.observed.session;
+    t.observed.failStatus = true;
+    await t.page.getByRole('button', { name: 'Not signed in' }).waitFor({ state: 'visible', timeout: 15000 });
+    t.observed.failStatus = false;
+    await menu.waitFor({ state: 'visible', timeout: 15000 });
+    assert.ok(t.observed.session > initialChecks);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+    console.log('PASS valid session is revalidated after temporary status outage');
+
+    t = await scenario(browser, { status: { ...sso, setupComplete: true }, authenticated: true, stallLogout: true });
+    contexts.push(t.context);
+    await t.page.getByRole('button', { name: 'Account menu' }).click();
+    await t.page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await t.page.getByRole('button', { name: 'Not signed in' }).waitFor({ state: 'visible', timeout: 1500 });
+    assert.equal(await t.page.getByRole('button', { name: 'Account menu' }).count(), 0);
+    const lockedButton = t.page.getByRole('button', { name: 'Sign in with your identity provider' });
+    await lockedButton.waitFor({ state: 'visible', timeout: 1500 });
+    assert.equal(await lockedButton.isDisabled(), true);
+    await t.page.getByText('Sign-out could not be verified.', { exact: false }).waitFor({ state: 'visible', timeout: 10000 });
+    assert.equal(await t.page.getByRole('button', { name: 'Account menu' }).count(), 0);
+    assert.equal(t.observed.logout, 1);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+    console.log('PASS delayed logout immediately hides workspace and reports unconfirmed revocation');
   } finally {
     await Promise.all(contexts.map((context) => context.close().catch(() => undefined)));
     await browser.close();

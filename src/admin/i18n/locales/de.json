@@ -874,7 +874,7 @@
     "oidcInvalidTransaction": "Dieser Anmeldeversuch ist abgelaufen oder ungültig. Bitte neu starten.",
     "oidcDenied": "Dieses Konto ist nicht zur Administration dieses Servers berechtigt.",
     "oidcFailed": "Single Sign-on fehlgeschlagen. Bitte erneut versuchen.",
-    "logoutUnconfirmed": "Die Abmeldung konnte nicht bestätigt werden. Schließe diese Browsersitzung oder versuche es erneut, sobald der Server erreichbar ist.",
+    "logoutUnconfirmed": "Die Abmeldung konnte nicht bestätigt werden. Die Serversitzung ist möglicherweise weiterhin aktiv. Lösche vor dem Verlassen eines gemeinsam genutzten Geräts die Cookies dieser Website.",
     "eyebrow": "Authentifizierung",
     "title": "Willkommen zurück.",
     "subtitle": "Mit den Miniserver-Zugangsdaten anmelden, um fortzufahren.",

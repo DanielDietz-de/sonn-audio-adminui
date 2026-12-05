@@ -191,9 +191,11 @@ export async function setupAdmin(username: string, password: string): Promise<Ad
   return parsed;
 }
 
-export async function fetchAdminSession(): Promise<AdminSession | null> {
+/** Resolve the current server session with an optional bounded request lifetime. */
+export async function fetchAdminSession(signal?: AbortSignal): Promise<AdminSession | null> {
   const response = await fetch(`${API_BASE}/auth/me`, {
     method: 'GET',
+    signal,
     credentials: credentialsMode(),
     headers: { ...authHeaders() },
   });
