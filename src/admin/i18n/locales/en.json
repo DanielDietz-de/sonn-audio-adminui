@@ -1184,6 +1184,8 @@
       "coreUpdateAuto": "Downloads and applies the update, then restarts automatically.",
       "coreUpdateManual": "Downloads and applies the update; restart the service afterwards to load it.",
       "componentDocker": "Component updates ship with the Docker image.",
+      "managed": "Managed externally",
+      "managedHint": "Software updates are managed by this deployment. Install a qualified release image instead.",
       "componentStandalone": "Component updates come from your local install; update code and restart.",
       "checkSkippedTitle": "Update check skipped",
       "checkSkippedMessage": "Unable to reach update sources (offline or blocked).",

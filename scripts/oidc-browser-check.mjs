@@ -33,6 +33,8 @@ async function scenario(browser, { origin = 'https://audio.example.test', status
   const errors = [];
   const observed = { info: 0, logout: 0, login: 0, session: 0, failStatus: false, loggedOut: false };
   const identity = { username: 'test-admin', loginAt: Date.now(), expiresAt: Date.now() + 3600000 };
+  const managedFixture = status.managedUpdates === true;
+  if (managedFixture) await page.addInitScript(() => localStorage.setItem('lox.admin.activeTab', 'setup'));
   if (stale) await page.addInitScript(() => sessionStorage.setItem('lox-admin-workspace', '1'));
   page.on('pageerror', (error) => errors.push(error.message));
   // No test navigation or browser request is allowed to reach an actual external host.
@@ -64,6 +66,12 @@ async function scenario(browser, { origin = 'https://audio.example.test', status
     if (url.pathname === '/admin/api/auth/oidc/login') {
       observed.login++;
       return route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>OIDC login endpoint</h1>' });
+    }
+    if (managedFixture && url.pathname === '/admin/api/config') {
+      return route.fulfill({ json: { config: { system: { audioserver: { paired: false }, miniserver: {} }, content: {}, zones: [] } } });
+    }
+    if (managedFixture && url.pathname === '/admin/api/updates/check') {
+      return route.fulfill({ json: { latest: { core: '4.0.0', corePrerelease: '4.0.0-beta.26', ui: '6.11.0', player: '9.0.0', components: { '@sonn-audio/node-sendspin': '0.9.0' } } } });
     }
     if (url.pathname.startsWith('/admin/api/')) {
       // The authenticated workspace may query unrelated content/zone APIs.
@@ -166,6 +174,26 @@ async function run() {
     assert.deepEqual(t.errors, []);
     await t.context.close();
     console.log('PASS delayed logout immediately hides workspace and reports unconfirmed revocation');
+
+    t = await scenario(browser, { authenticated: true, status: {
+      ...sso, setupComplete: true, managedUpdates: true, version: '4.0.0-beta.25',
+      adminUi: { installed: '6.10.2' }, player: { installed: '8.0.0' },
+      packages: { '@sonn-audio/node-sendspin': { installed: '0.8.0', declared: '^0.8.0' } },
+    } });
+    contexts.push(t.context);
+    try {
+      await t.page.getByRole('tab', { name: /^Updates/ }).click({ timeout: 15000 });
+    } catch (error) {
+      console.error('Managed update fixture page:', (await t.page.locator('body').innerText()).slice(0, 2500), 'page errors:', t.errors);
+      throw error;
+    }
+    await t.page.getByText('Managed externally', { exact: true }).first().waitFor({ state: 'visible', timeout: 15000 });
+    assert.ok(await t.page.getByText('Managed externally', { exact: true }).count() >= 3);
+    assert.ok(await t.page.getByText('@sonn-audio/node-sendspin', { exact: true }).isVisible());
+    assert.equal(await t.page.locator('.setup-update-cards, .setup-update__components').getByRole('button', { name: 'Update', exact: true }).count(), 0);
+    assert.deepEqual(t.errors, []);
+    await t.context.close();
+    console.log('PASS managed updates remain visible but have no in-place installation controls');
   } finally {
     await Promise.all(contexts.map((context) => context.close().catch(() => undefined)));
     await browser.close();

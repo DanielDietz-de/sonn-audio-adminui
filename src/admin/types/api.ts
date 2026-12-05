@@ -45,6 +45,8 @@ export type StatusResponse = {
   oidcEnabled?: boolean;
   authEnabled?: boolean;
   containerized?: boolean;
+  /** In-place software installation is disabled by an external deployment policy. */
+  managedUpdates?: boolean;
   // Whether a server-core update will auto-restart (containerized or supervised).
   restartSupervised?: boolean;
   packages?: Record<string, { installed: string | null; declared: string | null }>;
