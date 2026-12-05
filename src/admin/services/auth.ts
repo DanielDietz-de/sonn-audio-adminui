@@ -1,4 +1,4 @@
-import { API_BASE, authHeaders, clearToken, credentialsMode, setToken } from '../config/apiConfig';
+import { API_BASE, authHeaders, clearToken, credentialsMode, isRemoteBase, setToken } from '../config/apiConfig';
 
 export type AdminSession = {
   username: string;
@@ -7,6 +7,41 @@ export type AdminSession = {
 };
 
 const LAST_USER_KEY = 'lox.admin.lastUser';
+
+export type OidcLoginError = 'busy' | 'unavailable' | 'invalid-transaction' | 'denied' | 'failed';
+
+export function canStartOidcLogin(): boolean {
+  // The flow uses a host-bound Secure cookie and a registered callback. Never
+  // start it through the peer API switcher or an unencrypted connection.
+  return isBrowser() && !isRemoteBase() && window.location.protocol === 'https:';
+}
+
+export function startOidcLogin(): void {
+  if (!canStartOidcLogin()) return;
+  // A stale local bearer token must not shadow the new same-origin session cookie.
+  clearToken(API_BASE);
+  window.location.assign('/admin/api/auth/oidc/login');
+}
+
+/** Read only server-defined error codes; never display provider-supplied descriptions. */
+export function consumeOidcLoginError(): OidcLoginError | null {
+  if (!isBrowser()) return null;
+  const url = new URL(window.location.href);
+  const error = url.searchParams.get('oidc_error');
+  if (error === null) return null;
+  url.searchParams.delete('oidc_error');
+  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  switch (error) {
+    case 'busy':
+    case 'unavailable':
+    case 'invalid-transaction':
+    case 'denied':
+    case 'failed':
+      return error;
+    default:
+      return null;
+  }
+}
 
 function isBrowser(): boolean {
   return typeof window !== 'undefined';

@@ -865,6 +865,15 @@
     "optional": "(optional)"
   },
   "login": {
+    "oidcSubtitle": "Melde dich zur Administration dieses Servers an.",
+    "oidcSignIn": "Mit dem Identitätsanbieter anmelden",
+    "oidcOrLocal": "Oder mit einem lokalen Konto anmelden",
+    "oidcHttpsRequired": "Für Single Sign-on die HTTPS-Admin-Adresse dieses Servers direkt öffnen.",
+    "oidcBusy": "Zu viele Anmeldeversuche. Bitte gleich erneut versuchen.",
+    "oidcUnavailable": "Der Identitätsanbieter ist derzeit nicht erreichbar. Erneut versuchen oder ein lokales Konto verwenden.",
+    "oidcInvalidTransaction": "Dieser Anmeldeversuch ist abgelaufen oder ungültig. Bitte neu starten.",
+    "oidcDenied": "Dieses Konto ist nicht zur Administration dieses Servers berechtigt.",
+    "oidcFailed": "Single Sign-on fehlgeschlagen. Bitte erneut versuchen.",
     "eyebrow": "Authentifizierung",
     "title": "Willkommen zurück.",
     "subtitle": "Mit den Miniserver-Zugangsdaten anmelden, um fortzufahren.",

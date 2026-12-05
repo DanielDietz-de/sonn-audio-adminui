@@ -9,8 +9,8 @@ import WelcomeView from './features/WelcomeView';
 import TransitionView from './features/TransitionView';
 import { ServerControlProvider } from './components/ServerControl';
 import { ADMIN_TABS } from './tabsConfig';
-import { fetchAdminSession, getLastAdminUsername, loginAdmin, logoutAdmin, setupAdmin } from './services/auth';
-import type { AdminSession } from './services/auth';
+import { canStartOidcLogin, consumeOidcLoginError, fetchAdminSession, getLastAdminUsername, loginAdmin, logoutAdmin, setupAdmin, startOidcLogin } from './services/auth';
+import type { AdminSession, OidcLoginError } from './services/auth';
 import { fetchStatus } from './services/statusApi';
 import { restartServer } from './services/setupApi';
 import { setApiBase } from './config/apiConfig';
@@ -39,6 +39,11 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
   const [authChecking, setAuthChecking] = React.useState(false);
   const [authSubmitting, setAuthSubmitting] = React.useState(false);
   const [authError, setAuthError] = React.useState<string | null>(null);
+  const [oidcError, setOidcError] = React.useState<OidcLoginError | null>(null);
+  React.useEffect(() => {
+    const error = consumeOidcLoginError();
+    if (error) setOidcError(error);
+  }, []);
   const [authNotice, setAuthNotice] = React.useState<string | null>(null);
   const [forceLogin, setForceLogin] = React.useState(false);
   const [apiStatus, setApiStatus] = React.useState<StatusResponse | null>(null);
@@ -162,6 +167,7 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
 
   const handleLogin = React.useCallback(async ({ username, password }: { username: string; password: string }) => {
     setAuthError(null);
+    setOidcError(null);
     setAuthSubmitting(true);
     const startedAt = Date.now();
     try {
@@ -218,7 +224,8 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
     // First-run: the minimal welcome intro until it's dismissed. There is no
     // deployment-mode fork — Loxone is connected later from the Players screen, and
     // its pairing wait lives in that modal (no top-level pairing view).
-    if (apiStatus && apiStatus.setupComplete === false) return 'welcome';
+    // SSO can bootstrap a fresh server without an anonymous create-admin form.
+    if (apiStatus && apiStatus.setupComplete === false && !apiStatus.oidcEnabled) return 'welcome';
     // Boot: apiStatus not yet loaded. Default to login so admin panels don't
     // flash for unauthenticated users on refresh. If we know the previous tick
     // was workspace (sessionStorage flag), assume shell instead so an authed
@@ -326,6 +333,10 @@ function AppRoot({ onSwitchServer }: AppRootProps): JSX.Element {
         submitting={authSubmitting || authChecking}
         notice={authNotice}
         error={authError}
+        oidcEnabled={apiStatus?.oidcEnabled === true}
+        oidcError={oidcError}
+        onOidcLogin={canStartOidcLogin() ? startOidcLogin : undefined}
+        localLoginAvailable={!apiStatus?.oidcEnabled || !!apiStatus.hasAdminUser || !!apiStatus.paired}
         onSubmit={handleLogin}
         onSwitchServer={onSwitchServer}
         isLeaving={isLeaving}

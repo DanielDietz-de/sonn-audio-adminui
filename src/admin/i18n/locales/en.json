@@ -865,6 +865,15 @@
     "optional": "(optional)"
   },
   "login": {
+    "oidcSubtitle": "Sign in to administer this server.",
+    "oidcSignIn": "Sign in with your identity provider",
+    "oidcOrLocal": "Or sign in with a local account",
+    "oidcHttpsRequired": "For single sign-on, open this server's HTTPS admin address directly.",
+    "oidcBusy": "Too many sign-in requests. Try again shortly.",
+    "oidcUnavailable": "The identity provider is currently unavailable. Try again or use a local account.",
+    "oidcInvalidTransaction": "This sign-in attempt expired or is no longer valid. Start again.",
+    "oidcDenied": "Your identity provider account is not authorized to administer this server.",
+    "oidcFailed": "Single sign-on failed. Please try again.",
     "eyebrow": "Authentication",
     "title": "Welcome back.",
     "subtitle": "Sign in with your Miniserver credentials to continue.",

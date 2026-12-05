@@ -37,6 +37,8 @@ export type StatusResponse = {
   hasAdminUser?: boolean;
   /** Whether the admin UI asks for a login: an admin exists, or a Miniserver is connected. */
   loginRequired?: boolean;
+  /** A native OIDC provider is configured; omitted by older cores. */
+  oidcEnabled?: boolean;
   authEnabled?: boolean;
   containerized?: boolean;
   // Whether a server-core update will auto-restart (containerized or supervised).
