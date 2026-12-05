@@ -11,6 +11,12 @@ on:
     branches: [main]
   pull_request:
 
+# Cancel only superseded initial validation runs from branches in this fork.
+# Main, external-fork PRs and every retry retain independent evidence.
+concurrency:
+  group: ci-lifecycle-55f05888fd854d99-${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.run_attempt == 1 && format('pr-{0}', github.event.pull_request.number) || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.base.repo.full_name == github.repository && github.run_attempt == 1 }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
